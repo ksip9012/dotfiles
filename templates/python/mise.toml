@@ -1,7 +1,7 @@
 [tools]
 # 版の選び方: Python は最新の 1つ前のマイナー版。毎年 11月に見直す（dotfiles の decisions/0007-language-versions）
 python = "3.14"
-uv = "0.13.6"
+uv = "0.13.10"
 
 [env]
 # uv が自分で Python を探さず、上の [tools] で mise が入れた Python を使うようにする
