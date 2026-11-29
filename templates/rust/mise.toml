@@ -1,7 +1,7 @@
 [tools]
 # 版の選び方: Rust は最新の版に固定する。毎年 11月に見直す（dotfiles の decisions/0007-language-versions）
 # clippy と rustfmt は rustup の profile によっては入らないので、明示する
-rust = { version = "1.99", components = "clippy,rustfmt" }
+rust = { version = "1.100", components = "clippy,rustfmt" }
 # common の .pre-commit-config.yaml を動かすため（Go と同じく、Rust には開発用の依存で入れる仕組みがない）
 pre-commit = "4.7"
 
