@@ -72,15 +72,25 @@ cask "claude-code"
 cask "dbeaver-community"
 # Voice and text chat software
 cask "discord"
+# IBM 3270 patched with Nerd Fonts developer icons
 cask "font-3270-nerd-font"
+# Fira Code patched with Nerd Fonts developer icons
 cask "font-fira-code-nerd-font"
+# Japanese coding typeface combining Hack and GenJyuu Gothic
 cask "font-hackgen"
+# Japanese Hack variant with Nerd Fonts icons
 cask "font-hackgen-nerd"
+# Monospaced typeface for Latin and Cyrillic
 cask "font-ibm-plex-mono"
+# Iosevka patched with Nerd Fonts developer icons
 cask "font-iosevka-nerd-font"
+# Monospaced coding face with a tall lowercase and programming ligatures
 cask "font-jetbrains-mono"
+# Meslo LG patched with Nerd Fonts developer icons
 cask "font-meslo-lg-nerd-font"
+# Five monospaced coding families with matching character widths
 cask "font-monaspace"
+# Terminus patched with Nerd Fonts developer icons
 cask "font-terminess-ttf-nerd-font"
 # Git client
 cask "fork"
