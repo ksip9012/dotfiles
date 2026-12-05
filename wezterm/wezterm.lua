@@ -83,7 +83,7 @@ config.use_fancy_tab_bar = false
 -- フォント関係の設定
 config.font = wezterm.font_with_fallback({
   { family = "IBM Plex Mono", weight = "Medium" },
-  "HackGenConsoleNF",  -- 日本語 + Nerd Font アイコン
+  "HackGen Console NF",  -- 日本語 + Nerd Font アイコン
 })
 config.font_size = 13
 
