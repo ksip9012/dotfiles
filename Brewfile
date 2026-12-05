@@ -54,6 +54,8 @@ brew "shellcheck"
 brew "sqruff"
 # Cross-shell prompt for astronauts
 brew "starship"
+# Open source continuous file synchronization application
+brew "syncthing"
 # Display directories as trees (with optional color/HTML output)
 brew "tree"
 # Parser generator tool
