@@ -12,6 +12,8 @@ config.window_background_opacity = 0.85
 config.macos_window_background_blur = 20
 config.window_decorations = "RESIZE"
 config.window_padding = { left = 10, right = 10, top = 10, bottom = 10 }
+-- 全画面は macOS 標準のものにする。独自の全画面だとメニューバーが出たときにウィンドウが下にずれ、一番下の行が隠れるため（#157）
+config.native_macos_fullscreen_mode = true
 local ansi = {
   p.base01,
   p.base08,
