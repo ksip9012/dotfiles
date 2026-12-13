@@ -4,6 +4,7 @@
 #   nvim-follow.sh open … PostToolUse (Edit/Write): 編集したファイルを開き、変更した行へ移動する
 #   nvim-follow.sh view … PostToolUse (Read): プロジェクト内のテキストファイルを読んだら、読んだ位置を開く
 #   nvim-follow.sh mark … UserPromptSubmit: ターンの始まりを nvim に記録する
+#                         送り先があれば（隣に開いたときも）、ファイルを見せるときは nvim に開くよう Claude に伝える
 #                         送り先がなければ、WezTerm の隣で nvim を開く（右がシェルならそこで、なければ分割。1つの会話で1回）
 #                         開けず、ほかのディレクトリで nvim が動いていれば、起動し直すよう知らせる（1つの会話で1回）
 #   nvim-follow.sh sync … Stop: 開いているファイルを読み込み直し、Bash などで変わったファイルも開く
@@ -88,6 +89,13 @@ notice_elsewhere() {
         hookSpecificOutput: {hookEventName: "UserPromptSubmit", additionalContext: ("nvim-follow: " + $msg + " このことをユーザーへの返答で一言伝えてください。")}}'
 }
 
+# 送り先の nvim があるとき、ファイルを見せるよう頼まれたら nvim に開くよう Claude に伝える
+# （伝えないと、Claude は Bash で読んで中身を会話に写してしまう）
+hint_show_in_nvim() {
+    jq -n '{hookSpecificOutput: {hookEventName: "UserPromptSubmit", additionalContext:
+        "nvim-follow: 隣の Neovim が Claude の作業を追いかけています。ファイルを見せて・開いてと頼まれたら、Read で読んで Neovim に開いてください（Bash で読んでも開きません）。中身は会話に書き写さないでください。"}}'
+}
+
 # mark は、送り先が待ち受けていなければ（異常終了で残ったソケットも含む）隣に開くか知らせる。
 # mark が失敗しても（claude.lua の誤りなど）待ち受けていれば開かない
 if [ "$1" = mark ]; then
@@ -95,8 +103,11 @@ if [ "$1" = mark ]; then
     if nvim --server "$server" --remote-expr "v:lua.require'core.claude'.mark()" >/dev/null 2>&1 \
         || nvim --server "$server" --remote-expr 1 >/dev/null 2>&1; then
         stamp=$(session_stamp noticed) && rm -f "$stamp"
+        hint_show_in_nvim
+    elif open_beside; then
+        hint_show_in_nvim
     else
-        open_beside || notice_elsewhere
+        notice_elsewhere
     fi
     exit 0
 fi
