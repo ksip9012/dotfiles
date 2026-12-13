@@ -4,13 +4,14 @@
 #   nvim-follow.sh open … PostToolUse (Edit/Write): 編集したファイルを開き、変更した行へ移動する
 #   nvim-follow.sh view … PostToolUse (Read): プロジェクト内のテキストファイルを読んだら、読んだ位置を開く
 #   nvim-follow.sh mark … UserPromptSubmit: ターンの始まりを nvim に記録する
-#                         送り先がなく、ほかのディレクトリで nvim が動いていれば、起動し直すよう知らせる（1つの会話で1回）
+#                         送り先がなければ、WezTerm で隣に分割して nvim を開く（1つの会話で1回）
+#                         開けず、ほかのディレクトリで nvim が動いていれば、起動し直すよう知らせる（1つの会話で1回）
 #   nvim-follow.sh sync … Stop: 開いているファイルを読み込み直し、Bash などで変わったファイルも開く
 #   nvim-follow.sh guard … PreToolUse (Bash): プロジェクト内のファイルを cat などで読むだけなら止め、Read を使わせる
 # 送り先の nvim:
 # 1. nvim の :terminal 内で動いていれば ($NVIM) その nvim
 # 2. それ以外はプロジェクトディレクトリで起動した nvim（nvim/lua/core/claude.lua）
-# どちらもなければ何もしない。hook の失敗で Claude Code を止めないよう常に 0 で終わる。
+# どちらもなければ（mark を除き）何もしない。hook の失敗で Claude Code を止めないよう常に 0 で終わる。
 
 project_dir=$(realpath "${CLAUDE_PROJECT_DIR:-$PWD}" 2>/dev/null) || exit 0
 server="$NVIM"
@@ -19,12 +20,28 @@ if [ -z "$server" ]; then
     server="${XDG_STATE_HOME:-$HOME/.local/state}/nvim/claude/$hash.sock"
 fi
 
-# 知らせたことの記録（会話ごと）。つながったら消し、また外れたときに知らせ直す
-notice_stamp() {
+# 会話ごとの記録（noticed: 知らせた / opened: 隣に開いた）
+# noticed はつながったら消し、また外れたときに知らせ直す。opened は消さない（閉じたあと、また開かない）
+session_stamp() {
     local session
     session=$(jq -r '.session_id // empty' <<<"$input" 2>/dev/null)
     [ -n "$session" ] || return 1
-    printf '%s/nvim-follow-noticed-%s' "${TMPDIR:-/tmp}" "$session"
+    printf '%s/nvim-follow-%s-%s' "${TMPDIR:-/tmp}" "$1" "$session"
+}
+
+# 送り先の nvim がなければ、WezTerm で隣に分割して、会話のフォルダで nvim を開く。
+# 開いた nvim はまだ待ち受けていないので、このターンの始まりは起動したあとに自分で記録させる。
+# 分割すると入力が新しいペインに移るので、会話のペインに戻す
+open_beside() {
+    [ -n "$WEZTERM_PANE" ] && [ -z "$NVIM" ] || return 1
+    local stamp
+    stamp=$(session_stamp opened) || return 1
+    [ -e "$stamp" ] && return 1
+    wezterm cli split-pane --pane-id "$WEZTERM_PANE" --right --cwd "$project_dir" \
+        -- nvim "+lua require('core.claude').mark()" >/dev/null 2>&1 || return 1
+    : >"$stamp"
+    wezterm cli activate-pane --pane-id "$WEZTERM_PANE" >/dev/null 2>&1
+    return 0
 }
 
 # 送り先の nvim がないとき、ほかのディレクトリで nvim が動いていれば知らせる
@@ -32,7 +49,7 @@ notice_stamp() {
 notice_elsewhere() {
     [ -z "$NVIM" ] || return 0
     local stamp sock cwd=''
-    stamp=$(notice_stamp) || return 0
+    stamp=$(session_stamp noticed) || return 0
     [ -e "$stamp" ] && return 0
     for sock in "${server%/*}"/*.sock; do
         [ -S "$sock" ] || continue
@@ -47,13 +64,20 @@ notice_elsewhere() {
         hookSpecificOutput: {hookEventName: "UserPromptSubmit", additionalContext: ("nvim-follow: " + $msg + " このことをユーザーへの返答で一言伝えてください。")}}'
 }
 
-if [ ! -S "$server" ]; then
-    if [ "$1" = mark ]; then
-        input=$(cat)
-        notice_elsewhere
+# mark は、送り先が待ち受けていなければ（異常終了で残ったソケットも含む）隣に開くか知らせる。
+# mark が失敗しても（claude.lua の誤りなど）待ち受けていれば開かない
+if [ "$1" = mark ]; then
+    input=$(cat)
+    if nvim --server "$server" --remote-expr "v:lua.require'core.claude'.mark()" >/dev/null 2>&1 \
+        || nvim --server "$server" --remote-expr 1 >/dev/null 2>&1; then
+        stamp=$(session_stamp noticed) && rm -f "$stamp"
+    else
+        open_beside || notice_elsewhere
     fi
     exit 0
 fi
+
+[ -S "$server" ] || exit 0
 
 # Vim script の文字列リテラル用に ' を '' にエスケープして囲む
 quote() {
@@ -133,11 +157,6 @@ case "$1" in
         jq -n --arg reason "Neovim が Claude の作業を追いかけているので、プロジェクト内のファイルは Bash ではなく Read ツールで読んでください（Read で読むと Neovim でも開きます）。範囲を絞るときは offset・limit を使ってください。" \
             '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $reason}}'
         exit 0
-        ;;
-    mark)
-        input=$(cat)
-        stamp=$(notice_stamp) && rm -f "$stamp"
-        expr="v:lua.require'core.claude'.mark()"
         ;;
     sync) expr="v:lua.require'core.claude'.sync()" ;;
     *) exit 0 ;;
