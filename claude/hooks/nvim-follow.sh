@@ -4,7 +4,7 @@
 #   nvim-follow.sh open … PostToolUse (Edit/Write): 編集したファイルを開き、変更した行へ移動する
 #   nvim-follow.sh view … PostToolUse (Read): プロジェクト内のテキストファイルを読んだら、読んだ位置を開く
 #   nvim-follow.sh mark … UserPromptSubmit: ターンの始まりを nvim に記録する
-#                         送り先がなければ、WezTerm で隣に分割して nvim を開く（1つの会話で1回）
+#                         送り先がなければ、WezTerm の隣で nvim を開く（右がシェルならそこで、なければ分割。1つの会話で1回）
 #                         開けず、ほかのディレクトリで nvim が動いていれば、起動し直すよう知らせる（1つの会話で1回）
 #   nvim-follow.sh sync … Stop: 開いているファイルを読み込み直し、Bash などで変わったファイルも開く
 #   nvim-follow.sh guard … PreToolUse (Bash): プロジェクト内のファイルを cat などで読むだけなら止め、Read を使わせる
@@ -29,18 +29,42 @@ session_stamp() {
     printf '%s/nvim-follow-%s-%s' "${TMPDIR:-/tmp}" "$1" "$session"
 }
 
-# 送り先の nvim がなければ、WezTerm で隣に分割して、会話のフォルダで nvim を開く。
+# 右のペインがあり、手前で動いているのがシェルだけなら、そのペインの id を出す
+# （ペインの tty の前面のプロセスを見る。ログインシェルは -zsh の形）
+right_shell_pane() {
+    local pane tty
+    pane=$(wezterm cli get-pane-direction Right --pane-id "$WEZTERM_PANE" 2>/dev/null)
+    [ -n "$pane" ] || return 1
+    tty=$(wezterm cli list --format json 2>/dev/null \
+        | jq -r --argjson id "$pane" '.[] | select(.pane_id == $id) | .tty_name // empty' 2>/dev/null)
+    [ -n "$tty" ] || return 1
+    ps -o stat=,comm= -t "$tty" 2>/dev/null | awk '
+        $1 ~ /\+/ { n++; c = $2; sub(/^-/, "", c); sub(/.*\//, "", c); if (c !~ /^(zsh|bash|fish)$/) other = 1 }
+        END { exit !(n > 0 && !other) }' || return 1
+    echo "$pane"
+}
+
+# 送り先の nvim がなければ、WezTerm の隣で、会話のフォルダで nvim を開く。
+# 右のペインがシェルならそこで起動し、そうでなければ右に分割する。
 # 開いた nvim はまだ待ち受けていないので、このターンの始まりは起動したあとに自分で記録させる。
-# 分割すると入力が新しいペインに移るので、会話のペインに戻す
 open_beside() {
     [ -n "$WEZTERM_PANE" ] && [ -z "$NVIM" ] || return 1
-    local stamp
+    local stamp pane
     stamp=$(session_stamp opened) || return 1
     [ -e "$stamp" ] && return 1
-    wezterm cli split-pane --pane-id "$WEZTERM_PANE" --right --cwd "$project_dir" \
-        -- nvim "+lua require('core.claude').mark()" >/dev/null 2>&1 || return 1
+    if pane=$(right_shell_pane); then
+        # env -C で起動し、右のシェルの cwd は変えない（fish でも同じ書き方で動く）。
+        # 先に Ctrl-U で入力途中の文字を消す
+        local dir=${project_dir//\'/\'\\\'\'}
+        printf "\025env -C '%s' nvim \"+lua require('core.claude').mark()\"\n" "$dir" \
+            | wezterm cli send-text --no-paste --pane-id "$pane" >/dev/null 2>&1 || return 1
+    else
+        wezterm cli split-pane --pane-id "$WEZTERM_PANE" --right --cwd "$project_dir" \
+            -- nvim "+lua require('core.claude').mark()" >/dev/null 2>&1 || return 1
+        # 分割すると入力が新しいペインに移るので、会話のペインに戻す
+        wezterm cli activate-pane --pane-id "$WEZTERM_PANE" >/dev/null 2>&1
+    fi
     : >"$stamp"
-    wezterm cli activate-pane --pane-id "$WEZTERM_PANE" >/dev/null 2>&1
     return 0
 }
 
