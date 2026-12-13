@@ -1,5 +1,6 @@
 #!/bin/bash
-# nvim-follow.sh mark の「ほかのディレクトリの nvim を知らせる」と「WezTerm で隣に開く」を試す。
+# nvim-follow.sh mark の「ほかのディレクトリの nvim を知らせる」「WezTerm で隣に開く」
+# 「つながっていれば、ファイルを nvim に開くよう Claude に伝える」を試す。
 # 使い方: bash test-nvim-follow.sh [nvim-follow.sh のパス]（省略すると同じフォルダのもの）
 # 普段の nvim には触れない（XDG_STATE_HOME を試し用の場所に替える）。
 # 本物の WezTerm には触れない（wezterm を、渡された引数を記録するだけのものに差し替える）。
@@ -26,9 +27,15 @@ unset NVIM WEZTERM_PANE NF_RIGHT NF_PS
 sockdir=$T/state/nvim/claude
 h=$(printf '%s' "$(realpath "$T/proj")" | shasum -a 256 | cut -c1-12)
 pass=0 fail=0
-check() { # 名前 期待(empty|notice) 出力
+check() { # 名前 期待(empty|notice|hint) 出力
     local got=empty
-    [ -n "$3" ] && got=notice
+    if jq -e .systemMessage <<<"$3" >/dev/null 2>&1; then
+        got=notice
+    elif jq -e '.hookSpecificOutput.additionalContext | startswith("nvim-follow: 隣の Neovim")' <<<"$3" >/dev/null 2>&1; then
+        got=hint
+    elif [ -n "$3" ]; then
+        got="other"
+    fi
     if [ "$got" = "$2" ]; then pass=$((pass + 1)); echo "ok   $1"; else fail=$((fail + 1)); echo "NG   $1（期待 $2 / 実際 ${got}）: $3"; fi
 }
 start() { (cd "$1" && nvim --clean --headless --listen "$2" >/dev/null 2>&1 &); for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S "$2" ] && return; sleep 0.2; done; }
@@ -50,7 +57,7 @@ check "別の会話" notice "$(echo '{"session_id":"b"}' | bash "$hook" mark)"
 check "open では出さない" empty "$(echo '{"session_id":"c","tool_input":{"file_path":"x"}}' | bash "$hook" open)"
 
 start "$T/proj" "$sockdir/$h.sock"
-check "プロジェクトの nvim がある" empty "$(echo '{"session_id":"a"}' | bash "$hook" mark)"
+check "プロジェクトの nvim がある → nvim に開くよう伝える" hint "$(echo '{"session_id":"a"}' | bash "$hook" mark)"
 stop "$sockdir/$h.sock"
 check "つながったあとにまた外れたら知らせ直す" notice "$(echo '{"session_id":"a"}' | bash "$hook" mark)"
 
@@ -73,7 +80,7 @@ if grep -qxF "cli split-pane --pane-id 7 --right --cwd $(realpath "$T/proj") -- 
 else
     fail=$((fail + 1)); echo "NG   wezterm の引数: $(cat "$T/wezterm.log")"
 fi
-check "開いたときは知らせない（ほかのディレクトリに nvim があっても）" empty "$out"
+check "開いたときは知らせず、nvim に開くよう伝える（ほかのディレクトリに nvim があっても）" hint "$out"
 split "同じ会話の 2回目（閉じたあと）は開かない" no '{"session_id":"w1"}'
 split "別の会話では開く" yes '{"session_id":"w2"}'
 split "session_id がなければ開かない" no '{}'
@@ -85,6 +92,7 @@ rm -f "$sockdir/$h.sock"
 
 start "$T/proj" "$sockdir/$h.sock"
 split "プロジェクトの nvim が待ち受けていれば開かない" no '{"session_id":"w5"}'
+check "  （待ち受けているときも伝える）" hint "$out"
 stop "$sockdir/$h.sock"
 
 # --- 右のペインがシェルなら、分割せずそこで起動する ---
