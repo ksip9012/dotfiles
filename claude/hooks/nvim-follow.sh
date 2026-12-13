@@ -6,7 +6,7 @@
 #   nvim-follow.sh mark … UserPromptSubmit: ターンの始まりを nvim に記録する
 #                         送り先があれば（隣に開いたときも）、ファイルを見せるときは nvim に開くよう Claude に伝える
 #                         送り先がなければ、WezTerm の隣で nvim を開く（右がシェルならそこで、なければ分割。1つの会話で1回）
-#                         開けず、ほかのディレクトリで nvim が動いていれば、起動し直すよう知らせる（1つの会話で1回）
+#                         開けず、ほかのディレクトリでだけ nvim が動いていれば、プロジェクトで起動するよう知らせる（1つの会話で1回）
 #   nvim-follow.sh sync … Stop: 開いているファイルを読み込み直し、Bash などで変わったファイルも開く
 #   nvim-follow.sh guard … PreToolUse (Bash): プロジェクト内のファイルを cat などで読むだけなら止め、Read を使わせる
 # 送り先の nvim:
@@ -69,8 +69,9 @@ open_beside() {
     return 0
 }
 
-# 送り先の nvim がないとき、ほかのディレクトリで nvim が動いていれば知らせる
-# （nvim を ~ などで起動すると、ソケットがそのディレクトリの名前で作られ、合図が届かない）
+# 送り先の nvim がないとき、ほかのディレクトリで nvim が動いていれば、プロジェクトで起動するよう知らせる
+# （nvim を ~ などで起動すると、ソケットがそのディレクトリの名前で作られ、合図が届かない。
+#   ソケットはディレクトリごとに分かれるので、ほかの nvim は閉じなくてよい）
 notice_elsewhere() {
     [ -z "$NVIM" ] || return 0
     local stamp sock cwd=''
@@ -84,7 +85,7 @@ notice_elsewhere() {
     done
     [ -n "$cwd" ] || return 0
     : >"$stamp"
-    local msg="Neovim が $cwd で起動しているため、Claude の作業を追いかけていません。追いかけるには、nvim を閉じて $project_dir で起動し直してください（:cd では切り替わりません）。"
+    local msg="$project_dir で起動した Neovim がないため、Claude の作業を Neovim で追いかけていません。追いかけるには、$project_dir で nvim を起動してください。$cwd で開いている nvim は閉じなくて構いません（その nvim の中で :cd しても、追いかけるようにはなりません）。"
     jq -n --arg msg "$msg" '{systemMessage: $msg,
         hookSpecificOutput: {hookEventName: "UserPromptSubmit", additionalContext: ("nvim-follow: " + $msg + " このことをユーザーへの返答で一言伝えてください。")}}'
 }
