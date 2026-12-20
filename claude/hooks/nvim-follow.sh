@@ -6,6 +6,7 @@
 #   nvim-follow.sh mark … UserPromptSubmit: ターンの始まりを nvim に記録する
 #                         送り先があれば（隣に開いたときも）、ファイルを見せるときは nvim に開くよう Claude に伝える
 #                         送り先がなければ、WezTerm の隣で nvim を開く（右がシェルならそこで、なければ分割。1つの会話で1回）
+#                         その下に、手で打つためのターミナルも開く
 #                         開けず、ほかのディレクトリでだけ nvim が動いていれば、プロジェクトで起動するよう知らせる（1つの会話で1回）
 #   nvim-follow.sh sync … Stop: 開いているファイルを読み込み直し、Bash などで変わったファイルも開く
 #   nvim-follow.sh guard … PreToolUse (Bash): プロジェクト内のファイルを cat などで読むだけなら止め、Read を使わせる
@@ -30,23 +31,41 @@ session_stamp() {
     printf '%s/nvim-follow-%s-%s' "${TMPDIR:-/tmp}" "$1" "$session"
 }
 
-# 右のペインがあり、手前で動いているのがシェルだけなら、そのペインの id を出す
+# 右の列のペインのうち、手前で動いているのがシェルだけのものを上から探し、その id を出す
+# （右が上下に分かれていると、get-pane-direction は最後に使ったほうを返す。
+#   下のターミナルで nvim を起動しないよう、同じ列を上から見る）
 # （ペインの tty の前面のプロセスを見る。ログインシェルは -zsh の形）
 right_shell_pane() {
-    local pane tty
-    pane=$(wezterm cli get-pane-direction Right --pane-id "$WEZTERM_PANE" 2>/dev/null)
-    [ -n "$pane" ] || return 1
-    tty=$(wezterm cli list --format json 2>/dev/null \
-        | jq -r --argjson id "$pane" '.[] | select(.pane_id == $id) | .tty_name // empty' 2>/dev/null)
-    [ -n "$tty" ] || return 1
-    ps -o stat=,comm= -t "$tty" 2>/dev/null | awk '
-        $1 ~ /\+/ { n++; c = $2; sub(/^-/, "", c); sub(/.*\//, "", c); if (c !~ /^(zsh|bash|fish)$/) other = 1 }
-        END { exit !(n > 0 && !other) }' || return 1
-    echo "$pane"
+    local right pane tty
+    right=$(wezterm cli get-pane-direction Right --pane-id "$WEZTERM_PANE" 2>/dev/null)
+    [ -n "$right" ] || return 1
+    while read -r pane tty; do
+        ps -o stat=,comm= -t "$tty" 2>/dev/null | awk '
+            $1 ~ /\+/ { n++; c = $2; sub(/^-/, "", c); sub(/.*\//, "", c); if (c !~ /^(zsh|bash|fish)$/) other = 1 }
+            END { exit !(n > 0 && !other) }' || continue
+        echo "$pane"
+        return 0
+    done < <(wezterm cli list --format json 2>/dev/null | jq -r --argjson id "$right" '
+        (.[] | select(.pane_id == $id)) as $r
+        | map(select(.tab_id == $r.tab_id and .left_col == $r.left_col and .tty_name)) | sort_by(.top_row)[]
+        | "\(.pane_id) \(.tty_name)"' 2>/dev/null)
+    return 1
+}
+
+# 渡したペイン（nvim）の下にペインがなければ、半分に分割して会話のフォルダでターミナルを開く
+# （get-pane-direction は --pane-id ではなく今いるペインから探すので、位置は list で見る）
+open_terminal_below() {
+    wezterm cli list --format json 2>/dev/null | jq -e --argjson id "$1" '
+        (.[] | select(.pane_id == $id)) as $p
+        | any(.[]; .tab_id == $p.tab_id and .top_row > $p.top_row
+            and .left_col < $p.left_col + $p.size.cols and .left_col + .size.cols > $p.left_col)
+        | not' >/dev/null 2>&1 || return 0
+    wezterm cli split-pane --pane-id "$1" --bottom --percent 50 --cwd "$project_dir" >/dev/null 2>&1
 }
 
 # 送り先の nvim がなければ、WezTerm の隣で、会話のフォルダで nvim を開く。
 # 右のペインがシェルならそこで起動し、そうでなければ右に分割する。
+# nvim が右側を全部使うと手で打つ場所がなくなるので、その下にターミナルも開く。
 # 開いた nvim はまだ待ち受けていないので、このターンの始まりは起動したあとに自分で記録させる。
 open_beside() {
     [ -n "$WEZTERM_PANE" ] && [ -z "$NVIM" ] || return 1
@@ -60,11 +79,12 @@ open_beside() {
         printf "\025env -C '%s' nvim \"+lua require('core.claude').mark()\"\n" "$dir" \
             | wezterm cli send-text --no-paste --pane-id "$pane" >/dev/null 2>&1 || return 1
     else
-        wezterm cli split-pane --pane-id "$WEZTERM_PANE" --right --cwd "$project_dir" \
-            -- nvim "+lua require('core.claude').mark()" >/dev/null 2>&1 || return 1
-        # 分割すると入力が新しいペインに移るので、会話のペインに戻す
-        wezterm cli activate-pane --pane-id "$WEZTERM_PANE" >/dev/null 2>&1
+        pane=$(wezterm cli split-pane --pane-id "$WEZTERM_PANE" --right --cwd "$project_dir" \
+            -- nvim "+lua require('core.claude').mark()" 2>/dev/null) || return 1
     fi
+    open_terminal_below "$pane"
+    # 分割すると入力が新しいペインに移るので、会話のペインに戻す
+    wezterm cli activate-pane --pane-id "$WEZTERM_PANE" >/dev/null 2>&1
     : >"$stamp"
     return 0
 }
