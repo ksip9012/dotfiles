@@ -4,7 +4,8 @@
 # 使い方: bash test-nvim-follow.sh [nvim-follow.sh のパス]（省略すると同じフォルダのもの）
 # 普段の nvim には触れない（XDG_STATE_HOME を試し用の場所に替える）。
 # 本物の WezTerm には触れない（wezterm を、渡された引数を記録するだけのものに差し替える）。
-# 右のペインは $NF_RIGHT（id）、そのペインの前面のプロセスは $NF_PS（ps の出力）で決める。
+# 右のペインは $NF_RIGHT（get-pane-direction が返す id）、上のペイン 8 の前面のプロセスは $NF_PS（ps の出力）で決める。
+# $NF_BELOW があれば、右の列の下にもペイン 10（前面はシェル）がある。右に分割すると、ペイン 9 ができる。
 hook=${1:-$(dirname "$0")/nvim-follow.sh}
 T=/tmp/nf-test.$$
 mkdir -p "$T/state/nvim/claude" "$T/home" "$T/proj" "$T/bin"
@@ -13,17 +14,29 @@ cat >"$T/bin/wezterm" <<EOF
 echo "\$*" >>"$T/wezterm.log"
 case "\$2" in
     get-pane-direction) [ -n "\$NF_RIGHT" ] && echo "\$NF_RIGHT" ;;
-    list) echo '[{"pane_id":7,"tty_name":"/dev/ttys001"},{"pane_id":8,"tty_name":"/dev/ttys002"}]' ;;
+    split-pane) case "\$*" in *--right*) echo 9 ;; *) echo 11 ;; esac ;;
+    list)
+        pane() { printf '{"tab_id":%s,"pane_id":%s,"left_col":%s,"top_row":%s,"size":{"cols":90,"rows":25},"tty_name":"/dev/ttys00%s"}' "\$@"; }
+        # ほかのタブのペイン 20 は、下にあるとも右の列にあるとも数えない
+        printf '['; pane 1 20 91 30 9; printf ','; pane 0 7 0 0 1
+        [ -n "\$NF_RIGHT" ] && { printf ','; pane 0 8 91 0 2; }
+        [ -n "\$NF_BELOW" ] && { printf ','; pane 0 10 91 26 3; }
+        grep -q -e --right "$T/wezterm.log" && { printf ','; pane 0 9 "\$([ -n "\$NF_RIGHT" ] && echo 46 || echo 91)" 0 4; }
+        echo ']'
+        ;;
     send-text) cat >"$T/sent" ;;
 esac
 EOF
 cat >"$T/bin/ps" <<EOF
 #!/bin/sh
-[ "\$*" = "-o stat=,comm= -t /dev/ttys002" ] && printf '%b' "\$NF_PS"
+case "\$*" in
+    "-o stat=,comm= -t /dev/ttys002") printf '%b' "\$NF_PS" ;;
+    "-o stat=,comm= -t /dev/ttys003") echo 'Ss+  -zsh' ;;
+esac
 EOF
 chmod +x "$T/bin/wezterm" "$T/bin/ps"
 export XDG_STATE_HOME=$T/state TMPDIR=$T CLAUDE_PROJECT_DIR=$T/proj PATH=$T/bin:$PATH
-unset NVIM WEZTERM_PANE NF_RIGHT NF_PS
+unset NVIM WEZTERM_PANE NF_RIGHT NF_PS NF_BELOW
 sockdir=$T/state/nvim/claude
 h=$(printf '%s' "$(realpath "$T/proj")" | shasum -a 256 | cut -c1-12)
 pass=0 fail=0
@@ -69,7 +82,7 @@ split() { # 名前 期待(yes|no) 入力。結果の出力は $out に残す
     : >"$T/wezterm.log"
     out=$(echo "$3" | bash "$hook" mark)
     local got=no
-    grep -q '^cli split-pane' "$T/wezterm.log" && got=yes
+    grep -q '^cli split-pane .*--right' "$T/wezterm.log" && got=yes
     if [ "$got" = "$2" ]; then pass=$((pass + 1)); echo "ok   $1"; else fail=$((fail + 1)); echo "NG   $1（期待 $2 / 実際 ${got}）"; fi
 }
 
@@ -101,7 +114,7 @@ sent() { # 名前 期待(split|send) 入力
     rm -f "$T/sent"
     out=$(echo "$3" | bash "$hook" mark)
     local got=none
-    grep -q '^cli split-pane' "$T/wezterm.log" && got='split'
+    grep -q '^cli split-pane .*--right' "$T/wezterm.log" && got='split'
     grep -q '^cli send-text' "$T/wezterm.log" && got='send'
     if [ "$got" = "$2" ]; then pass=$((pass + 1)); echo "ok   $1"; else fail=$((fail + 1)); echo "NG   $1（期待 $2 / 実際 ${got}）: $(cat "$T/wezterm.log")"; fi
 }
@@ -109,8 +122,8 @@ sent() { # 名前 期待(split|send) 入力
 NF_RIGHT=8 NF_PS='Ss+  -zsh\n' sent "右がシェル（ログインシェル）→ そこで起動" send '{"session_id":"r1"}'
 expected=$(printf "\025env -C '%s' nvim \"+lua require('core.claude').mark()\"\n" "$(realpath "$T/proj")")
 if [ "$(cat "$T/sent")" = "$expected" ] && grep -qxF "cli send-text --no-paste --pane-id 8" "$T/wezterm.log" \
-    && ! grep -q '^cli activate-pane' "$T/wezterm.log"; then
-    pass=$((pass + 1)); echo "ok   右のペインに会話のフォルダで起動するコマンドを送り、ペインは移らない"
+    && [ "$(tail -n 1 "$T/wezterm.log")" = "cli activate-pane --pane-id 7" ]; then
+    pass=$((pass + 1)); echo "ok   右のペインに会話のフォルダで起動するコマンドを送り、会話のペインに戻す"
 else
     fail=$((fail + 1)); echo "NG   送った文字: $(cat -v "$T/sent") / wezterm の引数: $(cat "$T/wezterm.log")"
 fi
@@ -118,6 +131,31 @@ NF_RIGHT=8 NF_PS='Ss+  /bin/bash\n' sent "同じ会話の 2回目は送らない
 NF_RIGHT=8 NF_PS='Ss   -zsh\nS+   /opt/homebrew/bin/nvim\n' sent "右で vim などが動いていれば分割" split '{"session_id":"r2"}'
 NF_RIGHT=8 NF_PS='Ss   fish\nS+   fish\n' sent "右がシェルの中のシェル → そこで起動" send '{"session_id":"r3"}'
 NF_RIGHT='' sent "右にペインがなければ分割" split '{"session_id":"r4"}'
+
+# --- nvim の下にターミナルを開く ---
+below() { # 名前 期待(下に分割するペインの id。足さないなら none) nvim を起動するペイン(split|id) 入力
+    : >"$T/wezterm.log"
+    echo "$4" | bash "$hook" mark >/dev/null
+    local got nvim_at want=none
+    got=$(grep '^cli split-pane .*--bottom' "$T/wezterm.log")
+    nvim_at=$(sed -n 's/^cli send-text .*--pane-id //p' "$T/wezterm.log")
+    grep -q '^cli split-pane .*--right' "$T/wezterm.log" && nvim_at='split'
+    [ "$2" = none ] || want="cli split-pane --pane-id $2 --bottom --percent 50 --cwd $(realpath "$T/proj")"
+    if [ "${got:-none}" = "$want" ] && [ "$nvim_at" = "$3" ] \
+        && [ "$(tail -n 1 "$T/wezterm.log")" = "cli activate-pane --pane-id 7" ]; then
+        pass=$((pass + 1)); echo "ok   $1"
+    else
+        fail=$((fail + 1)); echo "NG   $1（期待 $want / nvim は $3）: $(cat "$T/wezterm.log")"
+    fi
+}
+
+below "右に分割したとき、nvim の下に開いて会話に戻る" 9 split '{"session_id":"b1"}'
+NF_RIGHT=8 NF_PS='Ss+  -zsh\n' below "右のシェルで起動したとき、その下に開いて会話に戻る" 8 8 '{"session_id":"b2"}'
+NF_BELOW=1 below "右に分割したとき、下にペインがあれば足さない" none split '{"session_id":"b3"}'
+NF_RIGHT=8 NF_BELOW=1 NF_PS='Ss+  -zsh\n' below "右のシェルで起動したとき、下にペインがあれば足さない" none 8 '{"session_id":"b4"}'
+NF_RIGHT=10 NF_BELOW=1 NF_PS='Ss+  -zsh\n' below "右が上下ともシェルで、最後に使ったのが下でも、上で起動する" none 8 '{"session_id":"b5"}'
+# 分割した nvim を閉じるとペインごと消え、下のターミナルだけが右に残る
+NF_RIGHT=8 NF_PS='Ss+  -zsh\n' below "nvim を閉じたあと（右がターミナルだけ）、新しい会話で同じ形に戻る" 8 8 '{"session_id":"b6"}'
 
 stop "$sockdir/home.sock"
 rm -rf "$T"
