@@ -6,8 +6,12 @@ brew "coreutils"
 brew "tree-sitter"
 # Emacs dependency management
 brew "cask"
+# Container runtimes on MacOS (and Linux) with minimal setup
+brew "colima"
 # Pack, ship and run any application as a lightweight container
 brew "docker"
+# Docker CLI plugin for extended build capabilities with BuildKit
+brew "docker-buildx"
 # Isolated development environments using Docker
 brew "docker-compose"
 # Modern, maintained replacement for ls
@@ -40,6 +44,8 @@ brew "mise"
 brew "neovim"
 # Open-source, cross-platform JavaScript runtime environment
 brew "node"
+# PDF rendering library (based on the xpdf-3.0 code base)
+brew "poppler"
 # Interpreted, interactive, object-oriented programming language
 brew "python@3.12"
 # Search tool like grep and The Silver Searcher
@@ -55,7 +61,7 @@ brew "sqruff"
 # Cross-shell prompt for astronauts
 brew "starship"
 # Open source continuous file synchronization application
-brew "syncthing"
+brew "syncthing", restart_service: :changed
 # Display directories as trees (with optional color/HTML output)
 brew "tree"
 # Parser generator tool
