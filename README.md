@@ -51,7 +51,7 @@ cd ~/.dotfiles
 |---|---|
 | [Neovim](https://neovim.io/) | エディタ（lazy.nvim / LSP / conform.nvim） |
 | [WezTerm](https://wezfurlong.org/wezterm/) | ターミナル（`~/.config/wezterm/wezterm.lua`） |
-| `devwatch` | 2枚目のモニターで眺める 4分割の画面を、今のフォルダで新しいウィンドウに開く（左上: claude-activity / 右上: [lazygit](https://github.com/jesseduffield/lazygit) / 左下: [btop](https://github.com/aristocratos/btop) / 右下: ターミナル）。同じフォルダの画面があればそこへ移る（`wezterm/devwatch.sh`） |
+| `devwatch` | 2枚目のモニターで眺める 4分割の画面を、今のフォルダで新しいウィンドウに開く（左上: claude-activity / 右上: [lazygit](https://github.com/jesseduffield/lazygit) / 左下: [btop](https://github.com/aristocratos/btop) / 右下: 時計と、そのフォルダの Claude Code の会話の一覧（`claude/hooks/claude-sessions.sh`））。同じフォルダの画面があればそこへ移る（`wezterm/devwatch.sh`） |
 
 ### モダン CLI ツール（エイリアス設定済み）
 
