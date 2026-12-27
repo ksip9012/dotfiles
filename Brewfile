@@ -1,5 +1,7 @@
 # Clone of cat(1) with syntax highlighting and Git integration
 brew "bat"
+# Resource monitor. C++ version and continuation of bashtop and bpytop
+brew "btop"
 # GNU File, Shell, and Text utilities
 brew "coreutils"
 # Incremental parsing library
@@ -34,6 +36,8 @@ brew "git"
 brew "gnupg"
 # Package compiler and linker metadata toolkit
 brew "pkgconf"
+# Simple terminal UI for git commands
+brew "lazygit"
 # Music engraving system
 brew "lilypond"
 # Clone of ls with colorful output, file type icons, and more

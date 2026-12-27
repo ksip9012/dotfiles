@@ -112,6 +112,9 @@ fi
 # Claude Code が今何をしているかを見る（split: 会話のペインの下に欄を開く）
 alias claude-activity="$HOME/.claude/hooks/claude-activity.sh"
 
+# WezTerm: 今のフォルダの眺める画面を新しいウィンドウに開く（左上: claude-activity / 右上: lazygit / 左下: btop / 右下: ターミナル）
+alias devwatch="$HOME/.dotfiles/wezterm/devwatch.sh"
+
 # WezTerm: 現在のタブの自ペイン以外をすべて閉じる
 function devclose() {
   local current=$WEZTERM_PANE
