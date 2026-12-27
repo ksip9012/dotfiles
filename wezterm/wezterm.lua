@@ -107,6 +107,17 @@ wezterm.on('update-right-status', function(window, _)
   }))
 end)
 
+-- devwatch（wezterm/devwatch.sh）の合図で、すでに開いている画面のウィンドウを前に出す（#175）
+-- wezterm cli には別のウィンドウを前に出す命令がないため、打ったペインから合図を送らせる
+wezterm.on('user-var-changed', function(_, _, name, value)
+  if name ~= 'devwatch_focus' then return end
+  local ok, pane = pcall(wezterm.mux.get_pane, tonumber(value))
+  if not ok then return end
+  local window = pane and pane:tab() and pane:tab():window()
+  local gui = window and window:gui_window()
+  if gui then gui:focus() end
+end)
+
 -- スクロールバック行数
 config.scrollback_lines = 10000
 
