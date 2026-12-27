@@ -30,8 +30,8 @@ if [ -z "$server" ]; then
     server="${XDG_STATE_HOME:-$HOME/.local/state}/nvim/claude/$hash.sock"
 fi
 
-# 会話ごとの記録（noticed: 知らせた）
-# つながったら消し、また外れたときに知らせ直す
+# 会話ごとの記録（noticed: 知らせた / opened: 隣に開いたペインの id）
+# noticed はつながったら消し、また外れたときに知らせ直す
 session_stamp() {
     local session
     session=$(jq -r '.session_id // empty' <<<"$input" 2>/dev/null)
@@ -69,6 +69,11 @@ pane_below() {
             and .left_col < $p.left_col + $p.size.cols and .left_col + .size.cols > $p.left_col)' 2>/dev/null
 }
 
+# 渡した id のペインがまだあるか
+pane_exists() {
+    wezterm cli list --format json 2>/dev/null | jq -e --argjson id "$1" 'any(.[]; .pane_id == $id)' >/dev/null 2>&1
+}
+
 # 渡したペイン（nvim）の下にペインがなければ、下の 1/3 に会話のフォルダでターミナルを開く
 # （nvim のペインは右の列全体なので、列の 1/3 になる）
 open_terminal_below() {
@@ -84,7 +89,8 @@ open_terminal_below() {
 # 下のターミナルだけが右の列に残るので、そこで起動して同じ形に戻す）。
 open_beside() {
     [ -n "$WEZTERM_PANE" ] && [ -z "$NVIM" ] || return 1
-    local pane
+    local pane stamp
+    stamp=$(session_stamp opened) || stamp=''
     if pane=$(right_shell_pane); then
         # env -C で起動し、右のシェルの cwd は変えない（fish でも同じ書き方で動く）。
         # 先に Ctrl-U で入力途中の文字を消す
@@ -92,6 +98,9 @@ open_beside() {
         printf "\025env -C '%s' nvim \"+lua require('core.claude').mark()\"\n" "$dir" \
             | wezterm cli send-text --no-paste --pane-id "$pane" >/dev/null 2>&1 || return 1
     else
+        # この会話で開いたペインが残っていれば（開いた nvim が待ち受けられずに動いているなど）、
+        # メッセージのたびに右へ列を足さないよう、開かない
+        [ -s "$stamp" ] && pane_exists "$(cat "$stamp")" && return 1
         # 会話の下に claude-activity の欄などがあると、会話のペインを分割した nvim は上の段だけになる。
         # そのときはタブ全体を分割し、右側を全部使わせる
         local top=()
@@ -102,6 +111,7 @@ open_beside() {
     open_terminal_below "$pane"
     # 分割すると入力が新しいペインに移るので、会話のペインに戻す
     wezterm cli activate-pane --pane-id "$WEZTERM_PANE" >/dev/null 2>&1
+    [ -n "$stamp" ] && echo "$pane" >"$stamp"
     return 0
 }
 

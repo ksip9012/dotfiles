@@ -8,6 +8,7 @@
 # 右のペインは $NF_RIGHT（get-pane-direction が返す id）、上のペイン 8 の前面のプロセスは $NF_PS（ps の出力）で決める。
 # $NF_BELOW があれば、右の列の下にもペイン 10（前面はシェル）がある。右に分割すると、ペイン 9 ができる。
 # $NF_UNDER があれば、会話のペイン 7 の下にペイン 12（claude-activity の欄）がある。
+# $NF_OPENED があれば、前に右に分割したペイン 9 が残っている。
 hook=${1:-$(dirname "$0")/nvim-follow.sh}
 T=/tmp/nf-test.$$
 mkdir -p "$T/state/nvim/claude" "$T/home" "$T/proj" "$T/bin"
@@ -24,7 +25,7 @@ case "\$2" in
         [ -n "\$NF_RIGHT" ] && { printf ','; pane 0 8 91 0 2; }
         [ -n "\$NF_BELOW" ] && { printf ','; pane 0 10 91 26 3; }
         [ -n "\$NF_UNDER" ] && { printf ','; pane 0 12 0 26 5; }
-        grep -q -e --right "$T/wezterm.log" && { printf ','; pane 0 9 "\$([ -n "\$NF_RIGHT" ] && echo 46 || echo 91)" 0 4; }
+        { grep -q -e --right "$T/wezterm.log" || [ -n "\$NF_OPENED" ]; } && { printf ','; pane 0 9 "\$([ -n "\$NF_RIGHT" ] && echo 46 || echo 91)" 0 4; }
         echo ']'
         ;;
     send-text) cat >"$T/sent" ;;
@@ -98,6 +99,7 @@ else
 fi
 check "開いたときは知らせず、nvim に開くよう伝える（ほかのディレクトリに nvim があっても）" hint "$out"
 split "同じ会話でも、閉じたあと（待ち受けていなければ）また開く" yes '{"session_id":"w1"}'
+NF_OPENED=1 split "開いたペインが残っていれば（nvim が待ち受けていなくても）、もう1列足さない" no '{"session_id":"w1"}'
 split "別の会話では開く" yes '{"session_id":"w2"}'
 NVIM=$T/none.sock split "\$NVIM の中では開かない" no '{"session_id":"w3"}'
 
