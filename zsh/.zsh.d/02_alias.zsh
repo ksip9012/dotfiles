@@ -109,6 +109,9 @@ if [[ -z "$CLAUDECODE" ]]; then
   alias rm='rip'
 fi
 
+# Claude Code が今何をしているかを見る（split: 会話のペインの下に欄を開く）
+alias claude-activity="$HOME/.claude/hooks/claude-activity.sh"
+
 # WezTerm: 現在のタブの自ペイン以外をすべて閉じる
 function devclose() {
   local current=$WEZTERM_PANE

@@ -6,6 +6,7 @@
 # 本物の WezTerm には触れない（wezterm を、渡された引数を記録するだけのものに差し替える）。
 # 右のペインは $NF_RIGHT（get-pane-direction が返す id）、上のペイン 8 の前面のプロセスは $NF_PS（ps の出力）で決める。
 # $NF_BELOW があれば、右の列の下にもペイン 10（前面はシェル）がある。右に分割すると、ペイン 9 ができる。
+# $NF_UNDER があれば、会話のペイン 7 の下にペイン 12（claude-activity の欄）がある。
 hook=${1:-$(dirname "$0")/nvim-follow.sh}
 T=/tmp/nf-test.$$
 mkdir -p "$T/state/nvim/claude" "$T/home" "$T/proj" "$T/bin"
@@ -21,6 +22,7 @@ case "\$2" in
         printf '['; pane 1 20 91 30 9; printf ','; pane 0 7 0 0 1
         [ -n "\$NF_RIGHT" ] && { printf ','; pane 0 8 91 0 2; }
         [ -n "\$NF_BELOW" ] && { printf ','; pane 0 10 91 26 3; }
+        [ -n "\$NF_UNDER" ] && { printf ','; pane 0 12 0 26 5; }
         grep -q -e --right "$T/wezterm.log" && { printf ','; pane 0 9 "\$([ -n "\$NF_RIGHT" ] && echo 46 || echo 91)" 0 4; }
         echo ']'
         ;;
@@ -36,7 +38,7 @@ esac
 EOF
 chmod +x "$T/bin/wezterm" "$T/bin/ps"
 export XDG_STATE_HOME=$T/state TMPDIR=$T CLAUDE_PROJECT_DIR=$T/proj PATH=$T/bin:$PATH
-unset NVIM WEZTERM_PANE NF_RIGHT NF_PS NF_BELOW
+unset NVIM WEZTERM_PANE NF_RIGHT NF_PS NF_BELOW NF_UNDER
 sockdir=$T/state/nvim/claude
 h=$(printf '%s' "$(realpath "$T/proj")" | shasum -a 256 | cut -c1-12)
 pass=0 fail=0
@@ -156,6 +158,22 @@ NF_RIGHT=8 NF_BELOW=1 NF_PS='Ss+  -zsh\n' below "右のシェルで起動した�
 NF_RIGHT=10 NF_BELOW=1 NF_PS='Ss+  -zsh\n' below "右が上下ともシェルで、最後に使ったのが下でも、上で起動する" none 8 '{"session_id":"b5"}'
 # 分割した nvim を閉じるとペインごと消え、下のターミナルだけが右に残る
 NF_RIGHT=8 NF_PS='Ss+  -zsh\n' below "nvim を閉じたあと（右がターミナルだけ）、新しい会話で同じ形に戻る" 8 8 '{"session_id":"b6"}'
+
+# --- 会話の下に欄（claude-activity）があっても、右に nvim、その下にターミナルの形にする ---
+NF_UNDER=1 below "会話の下に欄があれば、タブ全体を右に分割し、nvim の下にターミナルを開く" 9 split '{"session_id":"u1"}'
+if grep -qxF "cli split-pane --pane-id 7 --top-level --right --cwd $(realpath "$T/proj") -- nvim +lua require('core.claude').mark()" "$T/wezterm.log"; then
+    pass=$((pass + 1)); echo "ok   （タブ全体を分割する）"
+else
+    fail=$((fail + 1)); echo "NG   wezterm の引数: $(cat "$T/wezterm.log")"
+fi
+: >"$T/wezterm.log"
+echo '{"session_id":"u2"}' | bash "$hook" mark >/dev/null
+if grep -q -e --top-level "$T/wezterm.log"; then
+    fail=$((fail + 1)); echo "NG   会話の下に欄がなければ、タブ全体は分割しない: $(cat "$T/wezterm.log")"
+else
+    pass=$((pass + 1)); echo "ok   会話の下に欄がなければ、タブ全体は分割しない"
+fi
+NF_UNDER=1 NF_RIGHT=8 NF_PS='Ss+  -zsh\n' below "会話の下に欄があっても、右のシェルで起動するときはそのまま" 8 8 '{"session_id":"u3"}'
 
 stop "$sockdir/home.sock"
 rm -rf "$T"
