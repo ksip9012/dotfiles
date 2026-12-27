@@ -2,7 +2,7 @@
 -- 起動ディレクトリごとに固定のソケットで待ち受け、Claude Code の hook
 -- (claude/hooks/nvim-follow.sh) から Claude の作業を自動で追いかける。
 -- ソケットパスの算出方法は hook 側と揃えること。
--- hook から呼ばれる関数はすぐ返し、実際の処理は vim.schedule で行う
+-- hook から呼ばれる関数はすぐ返し、実際の処理は later（vim.schedule）で行う
 -- （確認のプロンプトなどで hook、ひいては Claude Code を止めないため）。
 
 local M = {}
@@ -18,6 +18,43 @@ local signs = {
   change = { text = '┃', hl = 'ClaudeChange' },
   delete = { text = '▸', hl = 'ClaudeDelete' },
 }
+
+-- 通知は 1行に収まるよう切る。収まらないと「Press ENTER」が出て、押すまで
+-- Claude の作業を追いかけない（入力を待つあいだは busy として通知だけにするため）
+local function notify(msg, level)
+  local width = vim.v.echospace
+  if vim.fn.strdisplaywidth(msg) > width then
+    repeat
+      msg = vim.fn.strcharpart(msg, 0, vim.fn.strchars(msg) - 1)
+    until msg == '' or vim.fn.strdisplaywidth(msg .. '…') <= width
+    msg = msg .. '…'
+  end
+  vim.notify(msg, level)
+end
+
+-- hook から頼まれた処理を、vim.schedule であとから行う。
+-- 終了した nvim が保存しなかった変更を残したスワップファイルがあると、開くときに確認の文で入力を待ち、
+-- そのあいだ hook に返事をしなくなる。そこで確認を出さず、読み取り専用で開いて知らせる。
+-- （動いている nvim のスワップファイルは、Neovim の既定の設定（nvim.swapfile）が確認なしで開く。
+--   その選択は変えない。自分で開くときの確認も今までどおり出す）
+local function later(fn)
+  vim.schedule(function()
+    local readonly = {}
+    local id = vim.api.nvim_create_autocmd('SwapExists', {
+      callback = function(ev)
+        if vim.v.swapchoice ~= '' then return end
+        vim.v.swapchoice = 'o'
+        table.insert(readonly, vim.fn.fnamemodify(ev.file, ':~:.'))
+      end,
+    })
+    local ok, err = pcall(fn)
+    vim.api.nvim_del_autocmd(id)
+    for _, name in ipairs(readonly) do
+      notify('Claude: 読み取り専用で開きました（:recover）: ' .. name, vim.log.levels.WARN)
+    end
+    if not ok then error(err, 0) end
+  end)
+end
 
 local function socket_path(dir)
   local real = vim.uv.fs_realpath(dir) or dir
@@ -217,14 +254,14 @@ end
 -- path を開き、line（関数なら開いた後に呼んで求める）の行へ移動する
 local function show(path, line, verb)
   if busy(path) then
-    vim.notify('Claude: ' .. vim.fn.fnamemodify(path, ':~:.') .. ' を' .. verb .. 'ました')
+    notify('Claude: ' .. vim.fn.fnamemodify(path, ':~:.') .. ' を' .. verb .. 'ました')
     return
   end
   to_file_window()
   if vim.fn.bufwinid(path) == -1 then leave_pinned() end
   local ok, err = pcall(vim.cmd.drop, vim.fn.fnameescape(path))
   if not ok then
-    vim.notify('Claude: ' .. err, vim.log.levels.WARN)
+    notify('Claude: ' .. err, vim.log.levels.WARN)
     return
   end
   vim.cmd.checktime(vim.api.nvim_get_current_buf())
@@ -239,7 +276,7 @@ end
 -- 編集前の内容は、読み込み直す前に取る必要があるので schedule の外で取る
 function M.open(path, needle)
   if baselines[path] == nil then baselines[path] = read_baseline(path) or false end
-  vim.schedule(function()
+  later(function()
     show(path, function()
       return (needle and needle ~= '' and find_line(needle)) or first_changed_line(path)
     end, '変更し')
@@ -252,10 +289,10 @@ end
 -- 読んだだけのファイルで、このターンに編集したファイルの表示を押し出さない
 -- （すでにどこかのウィンドウに出ていれば、そこへ移るだけなので開く）
 function M.view(path, line)
-  vim.schedule(function()
+  later(function()
     local current = vim.api.nvim_buf_get_name(0)
     if vim.fn.bufwinnr(path) == -1 and baselines[current] then
-      vim.notify('Claude: ' .. vim.fn.fnamemodify(path, ':~:.') .. ' を読みました')
+      notify('Claude: ' .. vim.fn.fnamemodify(path, ':~:.') .. ' を読みました')
       return
     end
     show(path, line, '読み')
@@ -435,19 +472,19 @@ end
 -- Stop から呼ばれる。このターンに変わったファイルをすべて並べる
 -- （すでに表示中なら、Edit で移動した位置を保つため開き直さない）
 function M.sync()
-  vim.schedule(function()
+  later(function()
     reload_unmodified()
     if not (turn_start and root) then return end
     local paths, hidden = changed_files()
     turn_start = nil
     if #paths == 0 then return end
     if vim.bo.modified or vim.fn.mode() ~= 'n' or vim.fn.getcmdwintype() ~= '' then
-      vim.notify('Claude: ' .. #paths .. ' 個のファイルを変更しました')
+      notify('Claude: ' .. #paths .. ' 個のファイルを変更しました')
       return
     end
     arrange(paths)
     if hidden > 0 then
-      vim.notify('Claude: ほかに ' .. hidden .. ' 個のファイルを変更しました（:ClaudeChanges で一覧）')
+      notify('Claude: ほかに ' .. hidden .. ' 個のファイルを変更しました（:ClaudeChanges で一覧）')
     end
   end)
   return ''
@@ -456,7 +493,7 @@ end
 -- :ClaudePin [file] と Claude（remote-expr）から呼ばれる。
 -- path（なければ今のウィンドウ）を左に固定し、ほかのウィンドウは右の 1列に積む
 function M.pin(path)
-  vim.schedule(function()
+  later(function()
     if vim.bo.filetype == 'NvimTree' then vim.cmd.wincmd('p') end
     local win = vim.api.nvim_get_current_win()
     if path and path ~= '' then
@@ -467,7 +504,7 @@ function M.pin(path)
       else
         local ok, err = pcall(vim.cmd.edit, vim.fn.fnameescape(path))
         if not ok then
-          vim.notify('Claude: ' .. err, vim.log.levels.WARN)
+          notify('Claude: ' .. err, vim.log.levels.WARN)
           return
         end
       end
@@ -489,7 +526,7 @@ end
 -- :ClaudeChanges から呼ばれる。直前のターンに変わったファイルを、新しい順に quickfix の一覧に出す
 function M.changes()
   if #last_changed == 0 then
-    vim.notify('Claude: 直前のターンに変わったファイルはありません')
+    notify('Claude: 直前のターンに変わったファイルはありません')
     return
   end
   local items = {}
