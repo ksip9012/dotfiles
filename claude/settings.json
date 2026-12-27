@@ -9,7 +9,8 @@
           },
           {
             "type": "command",
-            "command": "~/.claude/hooks/nvim-follow.sh mark"
+            "command": "~/.claude/hooks/nvim-follow.sh mark",
+            "timeout": 5
           },
           {
             "type": "command",
@@ -29,7 +30,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/.claude/hooks/nvim-follow.sh guard"
+            "command": "~/.claude/hooks/nvim-follow.sh guard",
+            "timeout": 5
           }
         ]
       },
@@ -49,7 +51,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/.claude/hooks/nvim-follow.sh open"
+            "command": "~/.claude/hooks/nvim-follow.sh open",
+            "timeout": 5
           }
         ]
       },
@@ -58,7 +61,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/.claude/hooks/nvim-follow.sh view"
+            "command": "~/.claude/hooks/nvim-follow.sh view",
+            "timeout": 5
           }
         ]
       },
@@ -88,7 +92,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/.claude/hooks/nvim-follow.sh sync"
+            "command": "~/.claude/hooks/nvim-follow.sh sync",
+            "timeout": 5
           },
           {
             "type": "command",

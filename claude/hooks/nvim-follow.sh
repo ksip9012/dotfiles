@@ -14,9 +14,16 @@
 # 1. nvim の :terminal 内で動いていれば ($NVIM) その nvim
 # 2. それ以外はプロジェクトディレクトリで起動した nvim（nvim/lua/core/claude.lua）
 # どちらもなければ（mark を除き）何もしない。hook の失敗で Claude Code を止めないよう常に 0 で終わる。
+# nvim が返事をしない（スワップファイルの確認などで入力を待っている）ときも止まらないよう、
+# nvim の呼び出しは 1回 2秒までにする（settings.json の timeout 5秒より前に終わるように）。
 
 project_dir=$(realpath "${CLAUDE_PROJECT_DIR:-$PWD}" 2>/dev/null) || exit 0
 server="$NVIM"
+
+# 送り先 $1 で式 $2 を評価する。返事が 2秒来なければ 124 で終わる
+remote() {
+    timeout 2 nvim --server "$1" --remote-expr "$2" 2>/dev/null
+}
 if [ -z "$server" ]; then
     hash=$(printf '%s' "$project_dir" | shasum -a 256 | cut -c1-12)
     server="${XDG_STATE_HOME:-$HOME/.local/state}/nvim/claude/$hash.sock"
@@ -108,7 +115,7 @@ notice_elsewhere() {
     for sock in "${server%/*}"/*.sock; do
         [ -S "$sock" ] || continue
         # 異常終了で残ったソケットは数えない
-        cwd=$(nvim --server "$sock" --remote-expr 'getcwd()' 2>/dev/null) && [ -n "$cwd" ] && break
+        cwd=$(remote "$sock" 'getcwd()') && [ -n "$cwd" ] && break
         cwd=''
     done
     [ -n "$cwd" ] || return 0
@@ -126,11 +133,13 @@ hint_show_in_nvim() {
 }
 
 # mark は、送り先が待ち受けていなければ（異常終了で残ったソケットも含む）隣に開くか知らせる。
-# mark が失敗しても（claude.lua の誤りなど）待ち受けていれば開かない
+# mark が失敗しても（claude.lua の誤りなど）待ち受けていれば開かない。
+# 返事がないときも待ち受けてはいるので、開かない
 if [ "$1" = mark ]; then
     input=$(cat)
-    if nvim --server "$server" --remote-expr "v:lua.require'core.claude'.mark()" >/dev/null 2>&1 \
-        || nvim --server "$server" --remote-expr 1 >/dev/null 2>&1; then
+    remote "$server" "v:lua.require'core.claude'.mark()" >/dev/null
+    status=$?
+    if [ "$status" -eq 0 ] || [ "$status" -eq 124 ] || remote "$server" 1 >/dev/null; then
         stamp=$(session_stamp noticed) && rm -f "$stamp"
         hint_show_in_nvim
     elif open_beside; then
@@ -226,5 +235,5 @@ case "$1" in
     *) exit 0 ;;
 esac
 
-nvim --server "$server" --remote-expr "$expr" >/dev/null 2>&1
+remote "$server" "$expr" >/dev/null
 exit 0

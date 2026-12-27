@@ -1,6 +1,7 @@
 #!/bin/bash
 # nvim-follow.sh mark の「ほかのディレクトリの nvim を知らせる」「WezTerm で隣に開く」
-# 「つながっていれば、ファイルを nvim に開くよう Claude に伝える」を試す。
+# 「つながっていれば、ファイルを nvim に開くよう Claude に伝える」と、
+# 送り先が返事をしないときもすぐ終わることを試す。
 # 使い方: bash test-nvim-follow.sh [nvim-follow.sh のパス]（省略すると同じフォルダのもの）
 # 普段の nvim には触れない（XDG_STATE_HOME を試し用の場所に替える）。
 # 本物の WezTerm には触れない（wezterm を、渡された引数を記録するだけのものに差し替える）。
@@ -174,6 +175,35 @@ else
     pass=$((pass + 1)); echo "ok   会話の下に欄がなければ、タブ全体は分割しない"
 fi
 NF_UNDER=1 NF_RIGHT=8 NF_PS='Ss+  -zsh\n' below "会話の下に欄があっても、右のシェルで起動するときはそのまま" 8 8 '{"session_id":"u3"}'
+
+# --- 送り先が返事をしない（確認の文で入力を待っているなど）ときも、すぐ終わる ---
+# 待ち受けて受け付けるが、何も返さない送り先
+python3 -c "import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(8); held=[]
+while True: held.append(s.accept())" "$sockdir/$h.sock" &
+hung=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S "$sockdir/$h.sock" ] && break; sleep 0.2; done
+echo hello >"$T/proj/a.txt"
+quick() { # 名前 サブコマンド 入力。5秒より前に 0 で終われば ok。出力は $out に残す
+    : >"$T/wezterm.log"
+    local begin=$(date +%s) rc
+    out=$(echo "$3" | bash "$hook" "$2")
+    rc=$?
+    local took=$(($(date +%s) - begin))
+    if [ "$rc" -eq 0 ] && [ "$took" -lt 5 ]; then pass=$((pass + 1)); echo "ok   $1（${took}秒）"; else fail=$((fail + 1)); echo "NG   $1（終了 $rc / ${took}秒）"; fi
+}
+quick "返事がなくても mark はすぐ終わる" mark '{"session_id":"h1"}'
+check "  （待ち受けてはいるので、nvim に開くよう伝える）" hint "$out"
+if grep -q '^cli split-pane' "$T/wezterm.log"; then
+    fail=$((fail + 1)); echo "NG   返事がないとき、隣にもう1つ開かない: $(cat "$T/wezterm.log")"
+else
+    pass=$((pass + 1)); echo "ok   返事がないとき、隣にもう1つ開かない"
+fi
+quick "返事がなくても open はすぐ終わる" open "{\"session_id\":\"h1\",\"tool_input\":{\"file_path\":\"$T/proj/a.txt\",\"new_string\":\"hello\"}}"
+quick "返事がなくても view はすぐ終わる" view "{\"session_id\":\"h1\",\"tool_input\":{\"file_path\":\"$T/proj/a.txt\"}}"
+quick "返事がなくても sync はすぐ終わる" sync '{"session_id":"h1"}'
+quick "返事がなくても guard はすぐ終わる" guard "{\"session_id\":\"h1\",\"cwd\":\"$T/proj\",\"tool_input\":{\"command\":\"cat a.txt\"}}"
+kill "$hung" 2>/dev/null; wait "$hung" 2>/dev/null
+rm -f "$sockdir/$h.sock"
 
 stop "$sockdir/home.sock"
 rm -rf "$T"
