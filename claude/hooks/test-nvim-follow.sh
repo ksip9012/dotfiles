@@ -185,10 +185,11 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S "$sockdir/$h.sock" ] && break; sleep 0.2;
 echo hello >"$T/proj/a.txt"
 quick() { # 名前 サブコマンド 入力。5秒より前に 0 で終われば ok。出力は $out に残す
     : >"$T/wezterm.log"
-    local begin=$(date +%s) rc
+    local begin rc took
+    begin=$(date +%s)
     out=$(echo "$3" | bash "$hook" "$2")
     rc=$?
-    local took=$(($(date +%s) - begin))
+    took=$(($(date +%s) - begin))
     if [ "$rc" -eq 0 ] && [ "$took" -lt 5 ]; then pass=$((pass + 1)); echo "ok   $1（${took}秒）"; else fail=$((fail + 1)); echo "NG   $1（終了 $rc / ${took}秒）"; fi
 }
 quick "返事がなくても mark はすぐ終わる" mark '{"session_id":"h1"}'
