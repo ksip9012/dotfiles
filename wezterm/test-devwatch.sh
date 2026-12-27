@@ -39,18 +39,18 @@ board() {
         {pane_id: ($p + 3), tab_title: $t, left_col: 80, top_row: 40}]'
 }
 mine='[{"pane_id":1,"tab_title":"","left_col":0,"top_row":0}]'
-activity=$(cd "$(dirname "$script")/../claude/hooks" && pwd)/claude-activity.sh
+hooks=$(cd "$(dirname "$script")/../claude/hooks" && pwd)
 
 # --- 新しく開く ---
 run "$mine" >/dev/null
 expect="cli list --format json
-cli spawn --new-window --cwd $T/proj -- $activity
+cli spawn --new-window --cwd $T/proj -- $hooks/claude-activity.sh
 cli set-tab-title --pane-id 10 devwatch ~/proj
 cli split-pane --pane-id 10 --right --percent 50 --cwd $T/proj -- lazygit
 cli split-pane --pane-id 10 --bottom --percent 50 --cwd $T/proj -- btop
-cli split-pane --pane-id 11 --bottom --percent 50 --cwd $T/proj
+cli split-pane --pane-id 11 --bottom --percent 50 --cwd $T/proj -- $hooks/claude-sessions.sh
 cli activate-pane --pane-id 13"
-[ "$(log)" = "$expect" ] && ok "新しいウィンドウに 4分割で開き、右下のターミナルに移る" || ng "wezterm の引数: $(log)"
+[ "$(log)" = "$expect" ] && ok "新しいウィンドウに 4分割で開き、右下の claude-sessions に移る" || ng "wezterm の引数: $(log)"
 
 # --- 同じフォルダの画面がある ---
 run "$(jq -s add <<<"$mine $(board 'devwatch ~/proj' 20)")" >/dev/null
