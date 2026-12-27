@@ -97,9 +97,8 @@ else
     fail=$((fail + 1)); echo "NG   wezterm の引数: $(cat "$T/wezterm.log")"
 fi
 check "開いたときは知らせず、nvim に開くよう伝える（ほかのディレクトリに nvim があっても）" hint "$out"
-split "同じ会話の 2回目（閉じたあと）は開かない" no '{"session_id":"w1"}'
+split "同じ会話でも、閉じたあと（待ち受けていなければ）また開く" yes '{"session_id":"w1"}'
 split "別の会話では開く" yes '{"session_id":"w2"}'
-split "session_id がなければ開かない" no '{}'
 NVIM=$T/none.sock split "\$NVIM の中では開かない" no '{"session_id":"w3"}'
 
 python3 -c "import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])" "$sockdir/$h.sock"
@@ -109,6 +108,15 @@ rm -f "$sockdir/$h.sock"
 start "$T/proj" "$sockdir/$h.sock"
 split "プロジェクトの nvim が待ち受けていれば開かない" no '{"session_id":"w5"}'
 check "  （待ち受けているときも伝える）" hint "$out"
+start "$T/proj" "$sockdir/$h.sock"
+: >"$T/wezterm.log"
+out=$(echo '{"session_id":"w1"}' | bash "$hook" mark)
+if grep -qe '^cli split-pane' -e '^cli send-text' "$T/wezterm.log"; then
+    fail=$((fail + 1)); echo "NG   開いた会話でも、nvim が動いている間は何も足さない: $(cat "$T/wezterm.log")"
+else
+    pass=$((pass + 1)); echo "ok   開いた会話でも、nvim が動いている間は何も足さない"
+fi
+check "  （nvim に開くよう伝える）" hint "$out"
 stop "$sockdir/$h.sock"
 
 # --- 右のペインがシェルなら、分割せずそこで起動する ---
@@ -130,7 +138,7 @@ if [ "$(cat "$T/sent")" = "$expected" ] && grep -qxF "cli send-text --no-paste -
 else
     fail=$((fail + 1)); echo "NG   送った文字: $(cat -v "$T/sent") / wezterm の引数: $(cat "$T/wezterm.log")"
 fi
-NF_RIGHT=8 NF_PS='Ss+  /bin/bash\n' sent "同じ会話の 2回目は送らない" none '{"session_id":"r1"}'
+NF_RIGHT=8 NF_PS='Ss+  /bin/bash\n' sent "同じ会話でも、閉じたあとはまた送る" send '{"session_id":"r1"}'
 NF_RIGHT=8 NF_PS='Ss   -zsh\nS+   /opt/homebrew/bin/nvim\n' sent "右で vim などが動いていれば分割" split '{"session_id":"r2"}'
 NF_RIGHT=8 NF_PS='Ss   fish\nS+   fish\n' sent "右がシェルの中のシェル → そこで起動" send '{"session_id":"r3"}'
 NF_RIGHT='' sent "右にペインがなければ分割" split '{"session_id":"r4"}'
@@ -143,7 +151,7 @@ below() { # 名前 期待(下に分割するペインの id。足さないなら
     got=$(grep '^cli split-pane .*--bottom' "$T/wezterm.log")
     nvim_at=$(sed -n 's/^cli send-text .*--pane-id //p' "$T/wezterm.log")
     grep -q '^cli split-pane .*--right' "$T/wezterm.log" && nvim_at='split'
-    [ "$2" = none ] || want="cli split-pane --pane-id $2 --bottom --percent 50 --cwd $(realpath "$T/proj")"
+    [ "$2" = none ] || want="cli split-pane --pane-id $2 --bottom --percent 33 --cwd $(realpath "$T/proj")"
     if [ "${got:-none}" = "$want" ] && [ "$nvim_at" = "$3" ] \
         && [ "$(tail -n 1 "$T/wezterm.log")" = "cli activate-pane --pane-id 7" ]; then
         pass=$((pass + 1)); echo "ok   $1"
@@ -159,6 +167,10 @@ NF_RIGHT=8 NF_BELOW=1 NF_PS='Ss+  -zsh\n' below "右のシェルで起動した�
 NF_RIGHT=10 NF_BELOW=1 NF_PS='Ss+  -zsh\n' below "右が上下ともシェルで、最後に使ったのが下でも、上で起動する" none 8 '{"session_id":"b5"}'
 # 分割した nvim を閉じるとペインごと消え、下のターミナルだけが右に残る
 NF_RIGHT=8 NF_PS='Ss+  -zsh\n' below "nvim を閉じたあと（右がターミナルだけ）、新しい会話で同じ形に戻る" 8 8 '{"session_id":"b6"}'
+# 同じ会話で閉じたあと、次のメッセージで開き直す（b1 で右に分割して開いた会話）
+NF_RIGHT=8 NF_PS='Ss+  -zsh\n' below "同じ会話で nvim を閉じたあと（右がターミナルだけ）、増やさずにそこで起動し、下に 1/3 で開く" 8 8 '{"session_id":"b1"}'
+# 右のシェルで起動した nvim を閉じると、上はシェルに戻り、下のターミナルも残る（b2 の会話）
+NF_RIGHT=8 NF_BELOW=1 NF_PS='Ss+  -zsh\n' below "同じ会話で、右のシェルの nvim を閉じたあと、上で起動し直し、下は足さない" none 8 '{"session_id":"b2"}'
 
 # --- 会話の下に欄（claude-activity）があっても、右に nvim、その下にターミナルの形にする ---
 NF_UNDER=1 below "会話の下に欄があれば、タブ全体を右に分割し、nvim の下にターミナルを開く" 9 split '{"session_id":"u1"}'
@@ -175,6 +187,7 @@ else
     pass=$((pass + 1)); echo "ok   会話の下に欄がなければ、タブ全体は分割しない"
 fi
 NF_UNDER=1 NF_RIGHT=8 NF_PS='Ss+  -zsh\n' below "会話の下に欄があっても、右のシェルで起動するときはそのまま" 8 8 '{"session_id":"u3"}'
+NF_UNDER=1 NF_RIGHT=8 NF_PS='Ss+  -zsh\n' below "会話の下に欄があり、同じ会話で閉じたあとも、右の列で起動し直し、下に 1/3 で開く" 8 8 '{"session_id":"u1"}'
 
 # --- 送り先が返事をしない（確認の文で入力を待っているなど）ときも、すぐ終わる ---
 # 待ち受けて受け付けるが、何も返さない送り先

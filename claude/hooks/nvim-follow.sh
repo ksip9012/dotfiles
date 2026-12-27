@@ -5,8 +5,9 @@
 #   nvim-follow.sh view … PostToolUse (Read): プロジェクト内のテキストファイルを読んだら、読んだ位置を開く
 #   nvim-follow.sh mark … UserPromptSubmit: ターンの始まりを nvim に記録する
 #                         送り先があれば（隣に開いたときも）、ファイルを見せるときは nvim に開くよう Claude に伝える
-#                         送り先がなければ、WezTerm の隣で nvim を開く（右がシェルならそこで、なければ分割。1つの会話で1回）
-#                         その下に、手で打つためのターミナルも開く
+#                         送り先がなければ、WezTerm の隣で nvim を開く（右がシェルならそこで、なければ分割）
+#                         その下に、手で打つためのターミナルも開く（右の列の 1/3）
+#                         途中で nvim を閉じたときも、次のメッセージで同じ形に開き直す
 #                         開けず、ほかのディレクトリでだけ nvim が動いていれば、プロジェクトで起動するよう知らせる（1つの会話で1回）
 #   nvim-follow.sh sync … Stop: 開いているファイルを読み込み直し、Bash などで変わったファイルも開く
 #   nvim-follow.sh guard … PreToolUse (Bash): プロジェクト内のファイルを cat などで読むだけなら止め、Read を使わせる
@@ -29,8 +30,8 @@ if [ -z "$server" ]; then
     server="${XDG_STATE_HOME:-$HOME/.local/state}/nvim/claude/$hash.sock"
 fi
 
-# 会話ごとの記録（noticed: 知らせた / opened: 隣に開いた）
-# noticed はつながったら消し、また外れたときに知らせ直す。opened は消さない（閉じたあと、また開かない）
+# 会話ごとの記録（noticed: 知らせた）
+# つながったら消し、また外れたときに知らせ直す
 session_stamp() {
     local session
     session=$(jq -r '.session_id // empty' <<<"$input" 2>/dev/null)
@@ -68,21 +69,22 @@ pane_below() {
             and .left_col < $p.left_col + $p.size.cols and .left_col + .size.cols > $p.left_col)' 2>/dev/null
 }
 
-# 渡したペイン（nvim）の下にペインがなければ、半分に分割して会話のフォルダでターミナルを開く
+# 渡したペイン（nvim）の下にペインがなければ、下の 1/3 に会話のフォルダでターミナルを開く
+# （nvim のペインは右の列全体なので、列の 1/3 になる）
 open_terminal_below() {
     [ "$(pane_below "$1")" = false ] || return 0
-    wezterm cli split-pane --pane-id "$1" --bottom --percent 50 --cwd "$project_dir" >/dev/null 2>&1
+    wezterm cli split-pane --pane-id "$1" --bottom --percent 33 --cwd "$project_dir" >/dev/null 2>&1
 }
 
 # 送り先の nvim がなければ、WezTerm の隣で、会話のフォルダで nvim を開く。
 # 右のペインがシェルならそこで起動し、そうでなければ右に分割する。
 # nvim が右側を全部使うと手で打つ場所がなくなるので、その下にターミナルも開く。
 # 開いた nvim はまだ待ち受けていないので、このターンの始まりは起動したあとに自分で記録させる。
+# nvim を閉じると、次のメッセージでまた開く（分割した nvim は閉じるとペインごと消え、
+# 下のターミナルだけが右の列に残るので、そこで起動して同じ形に戻す）。
 open_beside() {
     [ -n "$WEZTERM_PANE" ] && [ -z "$NVIM" ] || return 1
-    local stamp pane
-    stamp=$(session_stamp opened) || return 1
-    [ -e "$stamp" ] && return 1
+    local pane
     if pane=$(right_shell_pane); then
         # env -C で起動し、右のシェルの cwd は変えない（fish でも同じ書き方で動く）。
         # 先に Ctrl-U で入力途中の文字を消す
@@ -100,7 +102,6 @@ open_beside() {
     open_terminal_below "$pane"
     # 分割すると入力が新しいペインに移るので、会話のペインに戻す
     wezterm cli activate-pane --pane-id "$WEZTERM_PANE" >/dev/null 2>&1
-    : >"$stamp"
     return 0
 }
 
