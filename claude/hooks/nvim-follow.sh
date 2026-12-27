@@ -52,14 +52,18 @@ right_shell_pane() {
     return 1
 }
 
-# 渡したペイン（nvim）の下にペインがなければ、半分に分割して会話のフォルダでターミナルを開く
+# 渡したペインの下（同じタブで、横の範囲が重なるところ）にペインがあるかを true / false で出す
 # （get-pane-direction は --pane-id ではなく今いるペインから探すので、位置は list で見る）
-open_terminal_below() {
-    wezterm cli list --format json 2>/dev/null | jq -e --argjson id "$1" '
+pane_below() {
+    wezterm cli list --format json 2>/dev/null | jq --argjson id "$1" '
         (.[] | select(.pane_id == $id)) as $p
         | any(.[]; .tab_id == $p.tab_id and .top_row > $p.top_row
-            and .left_col < $p.left_col + $p.size.cols and .left_col + .size.cols > $p.left_col)
-        | not' >/dev/null 2>&1 || return 0
+            and .left_col < $p.left_col + $p.size.cols and .left_col + .size.cols > $p.left_col)' 2>/dev/null
+}
+
+# 渡したペイン（nvim）の下にペインがなければ、半分に分割して会話のフォルダでターミナルを開く
+open_terminal_below() {
+    [ "$(pane_below "$1")" = false ] || return 0
     wezterm cli split-pane --pane-id "$1" --bottom --percent 50 --cwd "$project_dir" >/dev/null 2>&1
 }
 
@@ -79,7 +83,11 @@ open_beside() {
         printf "\025env -C '%s' nvim \"+lua require('core.claude').mark()\"\n" "$dir" \
             | wezterm cli send-text --no-paste --pane-id "$pane" >/dev/null 2>&1 || return 1
     else
-        pane=$(wezterm cli split-pane --pane-id "$WEZTERM_PANE" --right --cwd "$project_dir" \
+        # 会話の下に claude-activity の欄などがあると、会話のペインを分割した nvim は上の段だけになる。
+        # そのときはタブ全体を分割し、右側を全部使わせる
+        local top=()
+        [ "$(pane_below "$WEZTERM_PANE")" = true ] && top=(--top-level)
+        pane=$(wezterm cli split-pane --pane-id "$WEZTERM_PANE" "${top[@]}" --right --cwd "$project_dir" \
             -- nvim "+lua require('core.claude').mark()" 2>/dev/null) || return 1
     fi
     open_terminal_below "$pane"
